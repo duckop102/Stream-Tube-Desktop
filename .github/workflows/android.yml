@@ -4,16 +4,14 @@ name: Android release
 # release tagged android-<versionCode>. Installed copies find that release and update
 # themselves (mobile/android/src/features/updater).
 #
-# Pushes that touch the Android app build at once. Once a day the job also merges the
-# upstream project's main branch into a working copy (nothing is pushed) and builds a
-# new release when the Android sources changed since the last one.
+# Pushes that touch the Android app build at once; a manual run builds too. Every build
+# first merges the upstream project's main branch into a working copy (nothing is pushed).
+# There is no nightly run: GitHub paused Actions on this fork for its usage.
 
 on:
   push:
     branches: [main]
     paths: ["mobile/android/**", ".github/workflows/android.yml"]
-  schedule:
-    - cron: "17 2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -41,9 +39,6 @@ jobs:
       - name: Merge upstream changes
         id: source
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -53,41 +48,28 @@ jobs:
           git merge --no-edit upstream/main
           if ($LASTEXITCODE -ne 0) { throw "Upstream changes conflict with this fork. Merge upstream/main by hand." }
           $tree = git rev-parse HEAD:mobile/android
-          $last = gh release list --repo $env:GITHUB_REPOSITORY --limit 50 --json tagName --jq '[.[] | select(.tagName | startswith("android-"))][0].tagName'
-          $previous = ''
-          if ($last) {
-            $body = gh release view $last --repo $env:GITHUB_REPOSITORY --json body --jq .body
-            if ("$body" -match 'android-tree: ([0-9a-f]+)') { $previous = $Matches[1] }
-          }
-          $build = if ($env:EVENT -ne 'schedule' -or $tree -ne $previous) { 'true' } else { 'false' }
-          Write-Host "Android tree $tree, last release $last ($previous), build: $build"
-          "build=$build" >> $env:GITHUB_OUTPUT
+          Write-Host "Android tree $tree"
           "tree=$tree" >> $env:GITHUB_OUTPUT
           "upstream=$(git rev-parse upstream/main)" >> $env:GITHUB_OUTPUT
 
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.source.outputs.build == 'true'
         with:
           targets: aarch64-linux-android,x86_64-linux-android
 
       - uses: Swatinem/rust-cache@v2
-        if: steps.source.outputs.build == 'true'
         with:
           workspaces: mobile/android
 
       - uses: actions/setup-java@v5
-        if: steps.source.outputs.build == 'true'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
-        if: steps.source.outputs.build == 'true'
         with:
           gradle-version: "8.14.3"
 
       - name: Android SDK and NDK 29
-        if: steps.source.outputs.build == 'true'
         shell: pwsh
         run: |
           $sdkmanager = Join-Path $env:ANDROID_HOME 'cmdline-tools\latest\bin\sdkmanager.bat'
@@ -103,16 +85,13 @@ jobs:
           "ANDROID_SDK_ROOT=$env:ANDROID_HOME" >> $env:GITHUB_ENV
 
       - name: Install cargo-ferry
-        if: steps.source.outputs.build == 'true'
         run: cargo install cargo-ferry --version 0.1.0 --locked
 
       - name: Test
-        if: steps.source.outputs.build == 'true'
         working-directory: mobile/android
         run: cargo test --locked --lib
 
       - name: Build and sign the APK
-        if: steps.source.outputs.build == 'true'
         id: apk
         shell: pwsh
         working-directory: mobile/android
@@ -139,14 +118,12 @@ jobs:
 
       # kept with the run, so a failed publish can still be released by hand
       - uses: actions/upload-artifact@v4
-        if: steps.source.outputs.build == 'true'
         with:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.path }}
           retention-days: 14
 
       - name: Publish the release
-        if: steps.source.outputs.build == 'true'
         shell: pwsh
         run: |
           $notes = @"
