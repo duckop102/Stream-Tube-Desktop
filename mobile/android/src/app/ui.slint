@@ -366,8 +366,8 @@ component LanguageItem inherits Rectangle {
 // Feed card sizes, shared by the list (which needs each row's height up front) and the cards.
 global CardMetrics {
     // the space under a video's picture: the channel picture, a two-line title and the details
-    out property <length> info-height: 86px;
-    out property <length> gap: 14px;
+    out property <length> info-height: 100px;
+    out property <length> gap: 10px;
     public pure function video-height(card: length) -> length {
         return card * 9 / 16 + self.info-height;
     }
@@ -461,10 +461,16 @@ component VideoCard inherits Rectangle {
             wrap: word-wrap;
             overflow: elide;
         }
+        // the channel on its own line, so a long name never hides the views and the date
         Text {
-            text: root.video.channel
-                + (root.video.channel != "" && root.video.views != "" ? "  \u{00b7}  " : "") + root.video.views
-                + ((root.video.channel != "" || root.video.views != "") && root.video.published != "" ? "  \u{00b7}  " : "")
+            text: root.video.channel;
+            color: Theme.secondary;
+            font-size: 13px;
+            overflow: elide;
+        }
+        Text {
+            text: root.video.views
+                + (root.video.views != "" && root.video.published != "" ? "  \u{00b7}  " : "")
                 + root.video.published;
             color: Theme.secondary;
             font-size: 13px;
