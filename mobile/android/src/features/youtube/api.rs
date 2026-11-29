@@ -797,7 +797,10 @@ pub fn thumbnail(http: &ureq::Agent, id: &str, alternate: Option<Url>) -> Option
     if let Some(image) = alternate.and_then(|url| read_thumbnail(http, url.as_str())) {
         return Some(image);
     }
-    read_thumbnail(http, &format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+    // the 16:9 picture first: a feed card is about 1000 px wide on a phone, and
+    // hqdefault's 480 px (with black bars) looks soft stretched across it
+    read_thumbnail(http, &format!("https://i.ytimg.com/vi/{id}/hq720.jpg"))
+        .or_else(|| read_thumbnail(http, &format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")))
 }
 
 /// Why the last picture download failed, for the notice when none of a feed's pictures load.
@@ -811,7 +814,7 @@ fn download_image(http: &ureq::Agent, url: &str) -> Option<Vec<u8>> {
     let outcome = http
         .get(url)
         .call()
-        .and_then(|mut response| response.body_mut().with_config().limit(256 * 1024).read_to_vec());
+        .and_then(|mut response| response.body_mut().with_config().limit(512 * 1024).read_to_vec());
     match outcome {
         Ok(bytes) => Some(bytes),
         Err(error) => {
@@ -833,8 +836,9 @@ fn read_thumbnail(http: &ureq::Agent, url: &str) -> Option<RgbaImage> {
     limits.max_alloc = Some(8 * 1024 * 1024);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    Some(if image.width() > 480 || image.height() > 360 {
-        image.thumbnail(480, 360).into_rgba8()
+    // sharp on a phone card, without holding a full 1280 x 720 picture per video
+    Some(if image.width() > 768 || image.height() > 432 {
+        image.thumbnail(768, 432).into_rgba8()
     } else {
         image.into_rgba8()
     })

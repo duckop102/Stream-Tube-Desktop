@@ -90,7 +90,7 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
     private static final int MINI_HEIGHT = 64;
     private static final int MINI_MARGIN = 8;
     private static final int MINI_VIDEO_WIDTH = 114;
-    private static final int BOTTOM_NAVIGATION = 56;
+    private static final int BOTTOM_NAVIGATION = 64;
     private static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
     // the notification's and lock screen's previous and next buttons
     private static final SessionCommand NEXT = new SessionCommand("stream-tube.next", Bundle.EMPTY);
@@ -813,6 +813,7 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
         window.setAttributes(attributes);
+        VideoPlayer.preferSmoothDisplay(window, activity.getWindowManager().getDefaultDisplay());
         if (mini) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             GradientDrawable card = rounded(MINI_SURFACE, dp(16));

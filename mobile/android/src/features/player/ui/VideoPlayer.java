@@ -2,8 +2,10 @@ package io.github.shiroksh.streamtube;
 
 import android.app.Activity;
 import android.os.Build;
+import android.view.Display;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.WindowInsetsController;
 import android.widget.Toast;
 import java.util.ArrayList;
@@ -79,6 +81,7 @@ public final class VideoPlayer {
             if (window == null) {
                 return;
             }
+            preferSmoothDisplay(window, activity.getWindowManager().getDefaultDisplay());
             if (Build.VERSION.SDK_INT >= 30) {
                 WindowInsetsController bars = window.getInsetsController();
                 if (bars != null) {
@@ -94,6 +97,30 @@ public final class VideoPlayer {
                 decor.setSystemUiVisibility(light ? flags | mask : flags & ~mask);
             }
         });
+    }
+
+    /**
+     * Asks for the screen's fastest refresh rate at its current resolution, as ytm-rs does.
+     * Without it many 90 and 120 Hz phones keep a native window like the app's at 60 Hz,
+     * so scrolling looks less fluid than in other apps.
+     */
+    static void preferSmoothDisplay(Window window, Display display) {
+        if (window == null || display == null) {
+            return;
+        }
+        Display.Mode current = display.getMode();
+        float fastest = current.getRefreshRate();
+        for (Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                fastest = Math.max(fastest, mode.getRefreshRate());
+            }
+        }
+        WindowManager.LayoutParams attributes = window.getAttributes();
+        if (attributes.preferredRefreshRate != fastest) {
+            attributes.preferredRefreshRate = fastest;
+            window.setAttributes(attributes);
+        }
     }
 
     public static void append(Activity activity, int session, String items, boolean more, boolean failed) {

@@ -183,16 +183,15 @@ component Chip inherits Rectangle {
     touch := TouchArea { clicked => { root.pressed(); } }
 }
 
-// A text tab of the Home screen; the selected one sits in a pill tinted with the accent.
+// A text tab of the Home screen, a chip as in ytm-rs: quiet grey, the selected one
+// lit in the text colour.
 component Tab inherits Rectangle {
     in property <string> label;
     in property <bool> selected;
     callback pressed;
-    height: 36px;
-    border-radius: self.height / 2;
-    background: root.selected ? Theme.accent.transparentize(0.8) : (touch.pressed ? Theme.veil : transparent);
-    border-width: root.selected ? 1px : 0px;
-    border-color: Theme.accent.transparentize(0.55);
+    height: 34px;
+    border-radius: 9px;
+    background: root.selected ? Theme.text : (touch.pressed ? Theme.pressed : Theme.surface);
     animate background { duration: 160ms; easing: ease-out; }
     accessible-role: tab;
     accessible-label: root.label;
@@ -201,26 +200,14 @@ component Tab inherits Rectangle {
         padding-right: 14px;
         Text {
             text: root.label;
-            color: Theme.text;
-            font-size: 16px;
-            font-weight: 500;
+            color: root.selected ? Theme.background : Theme.text;
+            animate color { duration: 160ms; easing: ease-out; }
+            font-size: 14px;
+            font-weight: 600;
             vertical-alignment: center;
         }
     }
     touch := TouchArea { clicked => { root.pressed(); } }
-}
-
-// Hides the corner of a picture outside a quarter circle, for pictures that
-// round only some corners.
-component Corner inherits Path {
-    // false: bottom left, true: bottom right
-    in property <bool> right;
-    width: 18px;
-    height: 18px;
-    viewbox-width: 18;
-    viewbox-height: 18;
-    fill: Theme.background;
-    commands: root.right ? "M 18 0 L 18 18 L 0 18 A 18 18 0 0 0 18 0 Z" : "M 0 0 L 0 18 L 18 18 A 18 18 0 0 1 0 0 Z";
 }
 
 // Circle with the channel picture, or its initial while the picture loads.
@@ -278,7 +265,8 @@ component Logo inherits HorizontalLayout {
     }
 }
 
-// A bottom-bar tab: an icon only, as on the YouTube phone app.
+// A bottom-bar tab as in ytm-rs: the icon in a pill tinted with the accent when
+// selected, and a small label under it.
 component NavigationItem inherits Rectangle {
     in property <Glyph> glyph;
     in property <string> label;
@@ -293,34 +281,45 @@ component NavigationItem inherits Rectangle {
     horizontal-stretch: 1;
     accessible-role: tab;
     accessible-label: label;
-    Rectangle {
-        width: 48px;
-        height: 48px;
-        border-radius: 24px;
-        background: touch.pressed ? Theme.veil : transparent;
-        animate background { duration: 160ms; easing: ease-out; }
-    }
-    if !root.account: Symbol {
-        width: 27px;
-        height: 27px;
-        glyph: root.glyph;
-        tint: root.selected ? Theme.accent : Theme.text;
-        filled: root.selected;
-        stroke-width: 1.7px;
-    }
-    if root.account: Rectangle {
-        width: 28px;
-        height: 28px;
-        border-radius: 14px;
-        border-width: root.selected ? 1.5px : 0px;
-        border-color: Theme.accent;
-        Avatar {
-            width: root.selected ? 23px : 27px;
-            source: root.photo;
-            has-image: root.has-photo;
-            initial: root.initial;
-            background: #00897b;
+    pill := Rectangle {
+        y: 8px;
+        width: 58px;
+        height: 32px;
+        border-radius: 16px;
+        background: root.selected ? Theme.accent.transparentize(0.8) : (touch.pressed ? Theme.veil : transparent);
+        animate background { duration: 180ms; easing: ease-out; }
+        if !root.account: Symbol {
+            width: 24px;
+            height: 24px;
+            glyph: root.glyph;
+            tint: root.selected ? Theme.accent : Theme.text;
+            filled: root.selected;
+            stroke-width: 1.7px;
         }
+        if root.account: Rectangle {
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: root.selected ? 1.5px : 0px;
+            border-color: Theme.accent;
+            Avatar {
+                width: root.selected ? 21px : 25px;
+                source: root.photo;
+                has-image: root.has-photo;
+                initial: root.initial;
+                background: #00897b;
+            }
+        }
+    }
+    Text {
+        y: pill.y + pill.height + 4px;
+        width: root.width - 4px;
+        text: root.label;
+        color: root.selected ? Theme.text : Theme.secondary;
+        font-size: 11px;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        overflow: elide;
     }
     touch := TouchArea { clicked => { root.pressed(); } }
 }
@@ -364,28 +363,40 @@ component LanguageItem inherits Rectangle {
     touch := TouchArea { clicked => { root.pressed(); } }
 }
 
-// A video in a feed: a rounded card with the picture on top, then a panel with the
-// title, the channel and the actions.
+// Feed card sizes, shared by the list (which needs each row's height up front) and the cards.
+global CardMetrics {
+    // the space under a video's picture: the channel picture, a two-line title and the details
+    out property <length> info-height: 86px;
+    out property <length> gap: 14px;
+    public pure function video-height(card: length) -> length {
+        return card * 9 / 16 + self.info-height;
+    }
+}
+
+// A video in a feed, as in ytm-rs: a rounded picture on the page itself (no panel
+// behind it), then the channel picture, the title and one quiet line of details.
+// Saving and the other actions sit behind the more button. Every card is the same
+// height, so the list knows where everything is and never jumps while it scrolls.
 component VideoCard inherits Rectangle {
     in property <VideoRow> video;
-    in property <length> radius: 18px;
     callback watch;
     callback menu;
-    callback save;
     callback open-channel;
     property <length> frame-height: self.width * 9 / 16;
-    height: frame-height + panel.height;
-    border-radius: root.radius;
-    clip: true;
-    background: Theme.raised;
+    height: CardMetrics.video-height(self.width);
+    // drawn once into a texture, so scrolling only moves pictures around
+    cache-rendering-hint: true;
+    accessible-role: button;
+    accessible-label: root.video.title;
+
+    touch := TouchArea { clicked => { root.watch(); } }
 
     preview := Rectangle {
         y: 0;
         height: root.frame-height;
+        border-radius: 16px;
+        clip: true;
         background: Theme.surface;
-        accessible-role: button;
-        accessible-label: root.video.title;
-
         if root.video.has-thumbnail: Image {
             width: parent.width;
             height: parent.height;
@@ -393,133 +404,92 @@ component VideoCard inherits Rectangle {
             image-fit: cover;
         }
         if root.video.duration != "": Rectangle {
-            x: parent.width - self.width - 12px;
-            y: parent.height - self.height - 12px;
-            width: badge.preferred-width + 14px;
-            height: 22px;
-            border-radius: 11px;
-            background: root.video.duration == "LIVE" ? #cc0000 : #000000a6;
+            x: parent.width - self.width - 10px;
+            y: parent.height - self.height - 10px;
+            width: badge.preferred-width + 12px;
+            height: 21px;
+            border-radius: 6px;
+            background: root.video.duration == "LIVE" ? #e0102f : #000000b3;
             badge := Text {
                 text: root.video.duration;
                 color: #ffffff;
-                font-size: 13px;
-                font-weight: 500;
+                font-size: 12px;
+                font-weight: 600;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
-        Rectangle {
-            background: preview-touch.pressed ? #00000059 : #00000000;
-            animate background { duration: 120ms; easing: ease-out; }
-        }
-        preview-touch := TouchArea { clicked => { root.watch(); } }
+    }
+    // a soft veil over the whole card while it is pressed
+    Rectangle {
+        y: 0;
+        height: root.height - 8px;
+        border-radius: 16px;
+        background: touch.pressed ? Theme.veil : transparent;
+        animate background { duration: 120ms; easing: ease-out; }
     }
 
-    panel := Rectangle {
-        y: root.frame-height;
-        height: body.preferred-height;
-        background: panel-touch.pressed ? Theme.surface : Theme.raised;
-        animate background { duration: 120ms; easing: ease-out; }
-        panel-touch := TouchArea { clicked => { root.watch(); } }
-        body := VerticalLayout {
-            padding-left: 16px;
-            padding-right: 8px;
-            padding-top: 14px;
-            padding-bottom: 14px;
-            spacing: 12px;
-            HorizontalLayout {
-                padding-right: 8px;
-                Text {
-                    text: root.video.title;
-                    // two lines at most, as on YouTube
-                    height: min(self.preferred-height, 46px);
-                    horizontal-alignment: left;
-                    vertical-alignment: top;
-                    color: Theme.text;
-                    font-size: 17px;
-                    font-weight: 500;
-                    wrap: word-wrap;
-                    overflow: elide;
-                }
-            }
-            HorizontalLayout {
-                spacing: 12px;
-                Rectangle {
-                    width: 36px;
-                    height: 36px;
-                    y: (parent.height - self.height) / 2;
-                    Avatar {
-                        source: root.video.avatar;
-                        has-image: root.video.has-avatar;
-                        initial: root.video.initial;
-                    }
-                    TouchArea {
-                        enabled: root.video.channel-id != "";
-                        clicked => { root.open-channel(); }
-                    }
-                }
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-                    Text {
-                        text: root.video.channel;
-                        color: Theme.secondary;
-                        font-size: 14px;
-                        overflow: elide;
-                    }
-                    HorizontalLayout {
-                        spacing: 4px;
-                        if root.video.views != "": Symbol {
-                            width: 13px;
-                            height: 13px;
-                            y: (parent.height - self.height) / 2;
-                            glyph: Glyph.play;
-                            tint: Theme.secondary;
-                            stroke-width: 1.6px;
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: root.video.views
-                                + (root.video.views != "" && root.video.published != "" ? "   " : "") + root.video.published;
-                            color: Theme.secondary;
-                            font-size: 14px;
-                            overflow: elide;
-                        }
-                    }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    glyph: Glyph.comment;
-                    stroke-width: 1.6px;
-                    description: UiText.tr("Comments");
-                    pressed => { root.watch(); }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    glyph: Glyph.bookmark;
-                    filled: root.video.saved;
-                    stroke-width: 1.6px;
-                    description: root.video.saved ? UiText.tr("Remove from Watch later") : UiText.tr("Save to Watch later");
-                    pressed => { root.save(); }
-                }
-                IconButton {
-                    y: (parent.height - self.height) / 2;
-                    glyph: Glyph.dots;
-                    filled: true;
-                    description: UiText.tr("More actions");
-                    pressed => { root.menu(); }
-                }
-            }
+    Rectangle {
+        x: 2px;
+        y: root.frame-height + 12px;
+        width: 36px;
+        height: 36px;
+        Avatar {
+            source: root.video.avatar;
+            has-image: root.video.has-avatar;
+            initial: root.video.initial;
         }
+        TouchArea {
+            enabled: root.video.channel-id != "";
+            clicked => { root.open-channel(); }
+        }
+    }
+    VerticalLayout {
+        x: 50px;
+        y: root.frame-height + 10px;
+        width: root.width - self.x - 34px;
+        height: CardMetrics.info-height - 10px;
+        alignment: start;
+        spacing: 3px;
+        Text {
+            text: root.video.title;
+            // two lines at most
+            height: min(self.preferred-height, 42px);
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        Text {
+            text: root.video.channel
+                + (root.video.channel != "" && root.video.views != "" ? "  \u{00b7}  " : "") + root.video.views
+                + ((root.video.channel != "" || root.video.views != "") && root.video.published != "" ? "  \u{00b7}  " : "")
+                + root.video.published;
+            color: Theme.secondary;
+            font-size: 13px;
+            overflow: elide;
+        }
+    }
+    IconButton {
+        x: root.width - self.width + 8px;
+        y: root.frame-height + 6px;
+        width: 36px;
+        height: 36px;
+        glyph: Glyph.more;
+        icon-size: 20px;
+        filled: true;
+        tint: Theme.secondary;
+        description: UiText.tr("More actions");
+        pressed => { root.menu(); }
     }
 }
 
 component ShortCard inherits Rectangle {
     in property <VideoRow> video;
-    // the picture's outer bottom corner is rounded: 0 none, 1 left, 2 right
-    in property <int> corner;
     callback watch;
+    border-radius: 14px;
+    clip: true;
     background: Theme.surface;
     accessible-role: button;
     accessible-label: root.video.title;
@@ -542,7 +512,7 @@ component ShortCard inherits Rectangle {
         text: root.video.title;
         color: #ffffff;
         font-size: 15px;
-        font-weight: 500;
+        font-weight: 600;
         wrap: word-wrap;
         overflow: elide;
         vertical-alignment: bottom;
@@ -551,47 +521,56 @@ component ShortCard inherits Rectangle {
         background: touch.pressed ? #00000059 : #00000000;
         animate background { duration: 120ms; easing: ease-out; }
     }
-    if root.corner == 1: Corner { x: 0; y: parent.height - self.height; }
-    if root.corner == 2: Corner { x: parent.width - self.width; y: parent.height - self.height; right: true; }
     touch := TouchArea { clicked => { root.watch(); } }
 }
 
-// The Shorts card of Home: a title row and four Shorts in a 2 x 2 grid.
+// The Shorts shelf of Home: a heading and four Shorts in a 2 x 2 grid, on the page itself.
 global ShortsMetrics {
+    out property <length> heading: 48px;
+    out property <length> gap: 8px;
     public pure function tile-height(shelf: length) -> length {
-        return (shelf - 4px) / 2 * 16 / 9;
+        return (shelf - self.gap) / 2 * 16 / 9;
     }
     public pure function shelf-height(shelf: length) -> length {
-        return 60px + self.tile-height(shelf) * 2 + 4px;
+        return self.heading + self.tile-height(shelf) * 2 + self.gap;
     }
 }
 
 component ShortsShelf inherits Rectangle {
     in property <[VideoRow]> shorts;
     callback watch(string);
-    property <length> tile-width: (self.width - 4px) / 2;
+    property <length> tile-width: (self.width - ShortsMetrics.gap) / 2;
     property <length> tile-height: ShortsMetrics.tile-height(self.width);
     height: ShortsMetrics.shelf-height(self.width);
-    border-radius: 18px;
-    clip: true;
-    background: Theme.raised;
-    Rectangle {
+    cache-rendering-hint: true;
+    HorizontalLayout {
         y: 0;
-        height: 60px;
-        background: Theme.raised;
+        height: ShortsMetrics.heading;
+        padding-left: 2px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        Symbol {
+            width: 24px;
+            height: 24px;
+            y: (parent.height - self.height) / 2 - 3px;
+            glyph: Glyph.shorts;
+            tint: Theme.accent;
+            filled: true;
+            stroke-width: 1.4px;
+        }
         Text {
-            x: 16px;
+            horizontal-stretch: 1;
             text: UiText.tr("Shorts");
             color: Theme.text;
-            font-size: 24px;
+            font-size: 21px;
             font-weight: 700;
             vertical-alignment: center;
         }
     }
     for short[index] in root.shorts: ShortCard {
         visible: index < 4;
-        x: Math.mod(index, 2) * (root.tile-width + 4px);
-        y: 60px + Math.floor(index / 2) * (root.tile-height + 4px);
+        x: Math.mod(index, 2) * (root.tile-width + ShortsMetrics.gap);
+        y: ShortsMetrics.heading + Math.floor(index / 2) * (root.tile-height + ShortsMetrics.gap);
         width: root.tile-width;
         height: root.tile-height;
         video: short;
@@ -599,36 +578,21 @@ component ShortsShelf inherits Rectangle {
     }
 }
 
-// Placeholder card that pulses while a feed loads.
+// Placeholder card that pulses while a feed loads, in the shape of a VideoCard.
 component SkeletonCard inherits Rectangle {
     property <float> glow: 0.55 + 0.25 * Math.sin(animation-tick() / 1ms * 0.0045 * 1rad);
     property <length> frame-height: self.width * 9 / 16;
-    height: frame-height + 116px;
-    border-radius: 18px;
-    clip: true;
+    height: CardMetrics.video-height(self.width);
     Rectangle {
         y: 0;
         height: root.frame-height;
+        border-radius: 16px;
         background: Theme.surface;
         opacity: root.glow;
     }
     Rectangle {
-        y: root.frame-height;
-        height: 116px;
-        background: Theme.raised;
-    }
-    Rectangle {
-        x: 16px;
-        y: root.frame-height + 16px;
-        width: root.width - 64px;
-        height: 16px;
-        border-radius: 4px;
-        background: Theme.surface;
-        opacity: root.glow;
-    }
-    Rectangle {
-        x: 16px;
-        y: root.frame-height + 64px;
+        x: 2px;
+        y: root.frame-height + 12px;
         width: 36px;
         height: 36px;
         border-radius: 18px;
@@ -636,11 +600,20 @@ component SkeletonCard inherits Rectangle {
         opacity: root.glow;
     }
     Rectangle {
-        x: 64px;
-        y: root.frame-height + 68px;
-        width: (root.width - 100px) * 0.45;
+        x: 50px;
+        y: root.frame-height + 14px;
+        width: root.width - 100px;
+        height: 14px;
+        border-radius: 7px;
+        background: Theme.surface;
+        opacity: root.glow;
+    }
+    Rectangle {
+        x: 50px;
+        y: root.frame-height + 38px;
+        width: (root.width - 100px) * 0.55;
         height: 12px;
-        border-radius: 4px;
+        border-radius: 6px;
         background: Theme.surface;
         opacity: root.glow;
     }
@@ -1002,6 +975,14 @@ export component StreamTube inherits Window {
     callback install-update;
 
     changed notice => { root.notice-hidden = false; }
+
+    // a soft glow of the accent behind the top of every screen, as ytm-rs tints its
+    // header; it stays put while the content scrolls over it
+    Rectangle {
+        y: 0;
+        height: root.safe-area-insets.top + 260px;
+        background: @linear-gradient(180deg, Theme.accent.transparentize(Theme.light ? 0.88 : 0.84) 0%, Theme.accent.transparentize(1) 100%);
+    }
 
     content-focus := FocusScope {
         width: 0px;
@@ -1892,7 +1873,8 @@ export component StreamTube inherits Window {
             }
             for video in root.videos: Rectangle {
                 width: list.visible-width;
-                height: video.kind == 1 ? ShortsMetrics.shelf-height(root.card-width) + 16px : card.height + 16px;
+                height: (video.kind == 1 ? ShortsMetrics.shelf-height(root.card-width) : CardMetrics.video-height(root.card-width))
+                    + CardMetrics.gap;
                 if video.kind == 1: ShortsShelf {
                     y: 0;
                     width: root.card-width;
@@ -1907,7 +1889,6 @@ export component StreamTube inherits Window {
                     x: (parent.width - self.width) / 2;
                     video: video;
                     watch => { root.watch(video.id); }
-                    save => { root.save(video.id); }
                     menu => { root.menu-video = video; root.menu-open = true; }
                     open-channel => { root.open-channel(video.channel-id, video.channel); }
                 }
@@ -1967,7 +1948,7 @@ export component StreamTube inherits Window {
         }
 
         HorizontalLayout {
-            height: 56px;
+            height: 64px;
             NavigationItem {
                 glyph: Glyph.home;
                 label: UiText.tr("Home");
@@ -2017,7 +1998,7 @@ export component StreamTube inherits Window {
     if root.notice != "" && !root.notice-hidden: Rectangle {
         x: 12px;
         width: root.width - 24px;
-        y: root.height - root.safe-area-insets.bottom - 57px - self.height - 12px;
+        y: root.height - root.safe-area-insets.bottom - 65px - self.height - 12px;
         height: 48px;
         border-radius: 12px;
         background: Theme.light ? #26222a : #3a3440;
