@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 
 const STORAGE_KEY: &str = "stream-tube-mobile";
 const LIMIT: usize = 150;
+/// Watch later and Following are chosen one by one, so they keep far more than the
+/// history; past this the oldest goes, as before.
+const KEPT: usize = 1000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
@@ -68,7 +71,7 @@ impl Library {
             self.saved.retain(|item| item.id != video.id);
         } else {
             self.saved.insert(0, video);
-            self.saved.truncate(LIMIT);
+            self.saved.truncate(KEPT);
         }
     }
 
@@ -81,7 +84,7 @@ impl Library {
             self.following.retain(|item| item.id != channel.id);
         } else {
             self.following.insert(0, channel);
-            self.following.truncate(LIMIT);
+            self.following.truncate(KEPT);
         }
     }
 

@@ -41,6 +41,9 @@ struct AppState {
     account_channels: Vec<Channel>,
     /// Home as it was left for another screen; coming back shows it again.
     home_snapshot: Option<HomeSnapshot>,
+    /// The feed on screen was the signed-in account's own, so a reconnect that only
+    /// confirms the account leaves it alone instead of fetching it again.
+    feed_account: bool,
 }
 
 /// The Home feed and its next page, kept while another screen is open.
@@ -198,6 +201,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         account_request: 0,
         account_channels: Vec::new(),
         home_snapshot: None,
+        feed_account: false,
     }));
     bind_navigation(&window, &state);
     bind_videos(&window, &state);
@@ -241,6 +245,7 @@ fn bind_navigation(window: &StreamTube, state: &State) {
                 _ => ui.get_tab(),
             };
             ui.set_screen(screen);
+            ui.set_feed_scroll(0.0);
             reload(&ui, &app);
         }
     });
@@ -280,6 +285,7 @@ fn bind_navigation(window: &StreamTube, state: &State) {
             app.borrow_mut().playlist = Some(playlist);
             keep_home(&ui, &app);
             ui.set_screen(Screen::Playlist);
+            ui.set_feed_scroll(0.0);
             reload(&ui, &app);
             return;
         }
@@ -292,6 +298,7 @@ fn bind_navigation(window: &StreamTube, state: &State) {
         app.borrow_mut().query = query.clone();
         edit_library(&ui, &app, |library| library.searched(query));
         show_recent_searches(&ui, &app);
+        ui.set_feed_scroll(0.0);
         reload(&ui, &app);
     });
 
@@ -321,6 +328,7 @@ fn bind_navigation(window: &StreamTube, state: &State) {
         }
         keep_home(&ui, &app);
         ui.set_screen(Screen::Channel);
+        ui.set_feed_scroll(0.0);
         reload(&ui, &app);
     });
 }
@@ -460,7 +468,14 @@ fn bind_player(window: &StreamTube, state: &State) {
                 if more_shorts(&ui, &app, number) {
                     return;
                 }
-                if !load_more(&ui, &app) && !ui.get_loading_more() {
+                // the feed the player came from was replaced; its next page is gone, so the
+                // queue ends here instead of waiting for a page that never comes
+                let same_feed = {
+                    let state = app.borrow();
+                    let generation = state.request.load(Ordering::Relaxed);
+                    state.playback.as_ref().is_some_and(|player| player.feed_generation == Some(generation))
+                };
+                if !same_feed || (!load_more(&ui, &app) && !ui.get_loading_more()) {
                     player::append(number, "[]", false, false);
                 }
                 return;
@@ -630,10 +645,8 @@ fn bind_settings(window: &StreamTube, state: &State) {
     let target = window.as_weak();
     window.on_open_source(move || {
         if let Some(ui) = target.upgrade() {
-            if rustferry::system::open_url(
-                "https://github.com/ShiroKSH/Stream-Tube-Desktop/tree/android/mobile/android",
-            )
-            .is_err()
+            let source = format!("https://github.com/{}/tree/main/mobile/android", updater::REPO);
+            if rustferry::system::open_url(source).is_err()
             {
                 notify(&ui, "Could not open the source");
             }
@@ -872,7 +885,8 @@ fn bind_account(window: &StreamTube, state: &State) {
             }
             ui.set_account_connected(true);
             ui.set_account_message("".into());
-            if matches!(ui.get_screen(), Screen::Home | Screen::Following) {
+            let anonymous_feed = !app.borrow().feed_account;
+            if anonymous_feed && matches!(ui.get_screen(), Screen::Home | Screen::Following) {
                 reload(&ui, &app);
             }
             return;
@@ -1003,11 +1017,18 @@ fn reload(ui: &StreamTube, state: &State) {
     if screen == Screen::Home && restore_home(ui, state) {
         return;
     }
+    // the remembered Home on screen at launch goes with the feed it stood in for
+    CACHE_ON_SCREEN.store(false, Ordering::Relaxed);
+    let account = {
+        let mut state = state.borrow_mut();
+        let account = state.library.connected_account && account::tv::saved_token().is_some();
+        state.feed_account = account && matches!(screen, Screen::Home | Screen::Following);
+        account
+    };
     let (feed, empty) = {
         let state = state.borrow();
         state.request.fetch_add(1, Ordering::Relaxed);
         *state.next_page.lock().expect("feed cursor is available") = None;
-        let account = state.library.connected_account && account::tv::saved_token().is_some();
         let feed = match screen {
             Screen::Home if ui.get_category() == 0 => {
                 let channels = following_channels(&state);
@@ -1572,7 +1593,8 @@ fn personal(account: bool, page: TvPage, anonymous: Feed, channels: Vec<Channel>
 
 /// Keeps Home as it is now, when it is on screen with a feed, for when the viewer comes back.
 fn keep_home(ui: &StreamTube, state: &State) {
-    if ui.get_screen() != Screen::Home || ui.get_busy() || ui.get_failed() {
+    let remembered = CACHE_ON_SCREEN.load(Ordering::Relaxed);
+    if ui.get_screen() != Screen::Home || ui.get_busy() || ui.get_failed() || remembered {
         return;
     }
     let rows: Vec<VideoRow> = ui.get_videos().iter().collect();
@@ -1610,6 +1632,7 @@ fn restore_home(ui: &StreamTube, state: &State) -> bool {
     }
     // whatever the other screen was still loading is not wanted any more
     let generation = state.request.fetch_add(1, Ordering::Relaxed) + 1;
+    CACHE_ON_SCREEN.store(false, Ordering::Relaxed);
     if let Ok(mut next) = state.next_page.lock() {
         *next = snapshot.next;
     }
@@ -2030,7 +2053,9 @@ fn follow_feed(
     })
 }
 
-fn replace_rows(ui: &StreamTube, rows: Vec<VideoRow>) {
+fn replace_rows(ui: &StreamTube, mut rows: Vec<VideoRow>) {
+    let mut seen = HashSet::new();
+    rows.retain(|row| seen.insert(row.id.clone()));
     set_rows(&ui.get_videos(), rows);
 }
 

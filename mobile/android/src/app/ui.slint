@@ -384,8 +384,8 @@ component VideoCard inherits Rectangle {
     callback open-channel;
     property <length> frame-height: self.width * 9 / 16;
     height: CardMetrics.video-height(self.width);
-    // drawn once into a texture, so scrolling only moves pictures around
-    cache-rendering-hint: true;
+    // no cache-rendering-hint: the ListView hands a card to another row as it scrolls,
+    // and the cached picture of the old row stayed on screen (repeated cards, gaps)
     accessible-role: button;
     accessible-label: root.video.title;
 
@@ -548,7 +548,6 @@ component ShortsShelf inherits Rectangle {
     property <length> tile-width: (self.width - ShortsMetrics.gap) / 2;
     property <length> tile-height: ShortsMetrics.tile-height(self.width);
     height: ShortsMetrics.shelf-height(self.width);
-    cache-rendering-hint: true;
     HorizontalLayout {
         y: 0;
         height: ShortsMetrics.heading;
@@ -1097,22 +1096,36 @@ export component StreamTube inherits Window {
                             font-size: 16px;
                             vertical-alignment: center;
                         }
-                        query := TextInput {
+                        // Back while typing leaves the search, instead of falling through to
+                        // Android and closing the app (content-focus is not an ancestor)
+                        FocusScope {
                             x: 10px;
                             width: parent.width - 14px;
-                            text <=> root.search-query;
-                            color: Theme.text;
-                            font-size: 16px;
-                            single-line: true;
-                            vertical-alignment: center;
-                            selection-background-color: Theme.accent.transparentize(0.5);
-                            input-type: text;
-                            init => { if root.search-editing { self.focus(); } }
-                            edited => { root.search-editing = true; root.query-changed(self.text); }
-                            accepted => {
-                                content-focus.focus();
-                                root.search-editing = false;
-                                root.submit(self.text);
+                            capture-key-pressed(event) => {
+                                if event.text == Key.Back {
+                                    content-focus.focus();
+                                    root.search-editing = false;
+                                    root.back();
+                                    return accept;
+                                }
+                                reject
+                            }
+                            query := TextInput {
+                                width: parent.width;
+                                text <=> root.search-query;
+                                color: Theme.text;
+                                font-size: 16px;
+                                single-line: true;
+                                vertical-alignment: center;
+                                selection-background-color: Theme.accent.transparentize(0.5);
+                                input-type: text;
+                                init => { if root.search-editing { self.focus(); } }
+                                edited => { root.search-editing = true; root.query-changed(self.text); }
+                                accepted => {
+                                    content-focus.focus();
+                                    root.search-editing = false;
+                                    root.submit(self.text);
+                                }
                             }
                         }
                         TouchArea {
@@ -1872,6 +1885,13 @@ export component StreamTube inherits Window {
             opacity: root.busy ? 0.35 : 1;
             animate opacity { duration: 220ms; easing: ease-out; }
             scrolled => {
+                if root.has-more && !root.loading-more && !root.load-more-failed
+                    && list.viewport-height + list.viewport-y < list.visible-height * 1.7 {
+                    root.load-more();
+                }
+            }
+            // a first page too short to scroll asks for the next one by itself
+            changed viewport-height => {
                 if root.has-more && !root.loading-more && !root.load-more-failed
                     && list.viewport-height + list.viewport-y < list.visible-height * 1.7 {
                     root.load-more();

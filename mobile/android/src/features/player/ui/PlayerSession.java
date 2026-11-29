@@ -24,6 +24,7 @@ import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.OrientationEventListener;
 import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
@@ -120,6 +121,9 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
     private final FrameLayout sheetLayer;
     private final Set<Integer> skipped = new HashSet<>();
     private final int originalOrientation;
+    // after leaving fullscreen the screen is held upright until the device is turned upright
+    // too, then rotation is given back, so turning it sideways goes fullscreen again
+    private OrientationEventListener upright;
     // lets the video go on in the background, with its notification; none for Shorts
     private MediaSession mediaSession;
     private boolean background;
@@ -335,7 +339,7 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
             mediaSession = null;
         }
         player.release();
-        activity.setRequestedOrientation(originalOrientation);
+        releaseRotation();
         if (VideoPlayer.active == this) {
             VideoPlayer.active = null;
         }
@@ -753,7 +757,7 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
         page.back();
         mini = true;
         fullscreen = false;
-        activity.setRequestedOrientation(originalOrientation);
+        releaseRotation();
         setChromeVisible(false);
         applyWindow();
         layout();
@@ -771,10 +775,47 @@ final class PlayerSession implements Application.ActivityLifecycleCallbacks, Pla
 
     void setFullscreen(boolean value) {
         fullscreen = value;
-        activity.setRequestedOrientation(value
-            ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (value) {
+            stopUprightWatch();
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        } else {
+            activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            watchForUpright();
+        }
         layout();
+    }
+
+    /** Gives rotation back once the device itself is held upright. */
+    private void watchForUpright() {
+        stopUprightWatch();
+        upright = new OrientationEventListener(activity) {
+            @Override
+            public void onOrientationChanged(int degrees) {
+                if (degrees == ORIENTATION_UNKNOWN) {
+                    return;
+                }
+                if (degrees < 25 || degrees > 335) {
+                    releaseRotation();
+                }
+            }
+        };
+        if (upright.canDetectOrientation()) {
+            upright.enable();
+        } else {
+            releaseRotation();
+        }
+    }
+
+    private void stopUprightWatch() {
+        if (upright != null) {
+            upright.disable();
+            upright = null;
+        }
+    }
+
+    private void releaseRotation() {
+        stopUprightWatch();
+        activity.setRequestedOrientation(originalOrientation);
     }
 
     private boolean isWide() {
